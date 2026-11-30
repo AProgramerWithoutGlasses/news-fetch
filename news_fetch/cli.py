@@ -5,6 +5,7 @@ import functools
 import json
 import logging
 import os
+import sys
 import time
 from datetime import timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -81,7 +82,7 @@ class ReportHandler(SimpleHTTPRequestHandler):
 def main():
     load_env()
     parser = argparse.ArgumentParser(description="AI 新闻与逆向动态采集、日报与定时运行")
-    parser.add_argument("command", choices=("collect", "report", "run", "tick", "daemon", "serve", "status"))
+    parser.add_argument("command", choices=("collect", "report", "run", "tick", "daemon", "serve", "status", "import-x-grok"))
     parser.add_argument("--now", action="store_true", help="按当前时刻的前 24h 生成预览；默认按最近北京时间 08:00")
     parser.add_argument("--no-llm", action="store_true")
     parser.add_argument("--host", default="127.0.0.1")
@@ -113,7 +114,10 @@ def main():
             time.sleep(10)
     else:
         with db.lease("pipeline"):
-            if args.command == "tick":
+            if args.command == "import-x-grok":
+                from .grok import import_cards
+                print(json.dumps(import_cards(report_dir, json.load(sys.stdin))))
+            elif args.command == "tick":
                 tick(db, report_dir, use_llm=not args.no_llm)
             else:
                 if args.command in ("run", "collect"):

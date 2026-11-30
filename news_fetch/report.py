@@ -120,6 +120,11 @@ def markdown(report):
                       f"{' / '.join(item['tags'])} · {local(item['published_at'])} · 社区消息/待核实", "",
                       md_text(item.get("summary_zh") or item["text"][:500] or "来源未提供正文摘要，请阅读原帖。"), "",
                       f"[原文](<{item['url']}>) · " + " · ".join(f"[{r['source']}](<{r['url']}>)" for r in item["references"]), ""]
+    if report.get("x_grok_posts"):
+        lines += [f"## X 浏览器补采 · {len(report['x_grok_posts'])} 条", ""]
+        for post in report["x_grok_posts"]:
+            lines += [f"- [{md_text(post['title_zh'])}](<{post['url']}>) · @{md_text(post['author'])} · {local(post['published_at'])}",
+                      f"  Grok 的 X 引用卡片原文摘录：{md_text(post['excerpt'])}", ""]
     lines += ["## 渠道状态", ""]
     labels = {"ok": "可用", "limited": "覆盖有限", "failed": "失败", "no_hits": "未检出合格条目", "unavailable": "未采集"}
     for c in report["coverage"]:
@@ -140,6 +145,12 @@ def webpage(report):
         for i in matches:
             refs = " · ".join(f'<a href="{e(r["url"], quote=True)}" rel="noopener noreferrer">{e(r["source"])}</a>' for r in i["references"])
             cards.append(f'<article><small>{e(" / ".join(i["tags"]))} · {local(i["published_at"])} · 待核实</small><h3><a href="{e(i["url"], quote=True)}" rel="noopener noreferrer">{e(i.get("title_zh") or i["title"])}</a></h3><p>{e(i.get("summary_zh") or i["text"][:500] or "请阅读原帖。")}</p><footer>{refs}</footer></article>')
+    if report.get("x_grok_posts"):
+        cards.append(f"<h2>X 浏览器补采 · {len(report['x_grok_posts'])} 条</h2>")
+        for post in report["x_grok_posts"]:
+            cards.append(f'<article><small>@{e(post["author"])} · {local(post["published_at"])}</small>'
+                         f'<h3><a href="{e(post["url"], quote=True)}">{e(post["title_zh"])}</a></h3>'
+                         f'<p>Grok 的 X 引用卡片原文摘录：{e(post["excerpt"])}</p></article>')
     statuses = "".join(f'<li><strong>{e(c["source"])}</strong>：{e(c["status"])} · {c["window_items"]} 条 · {"持续采集" if c["continuous"] else "采集不连续"}<br>{e(c["detail"])}</li>' for c in report["coverage"])
     return f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI 新闻与逆向动态</title><style>body{{font:16px/1.7 system-ui,sans-serif;background:#f5f6f8;color:#17232d;max-width:960px;margin:40px auto;padding:0 20px}}a{{color:#075f98;overflow-wrap:anywhere}}h1{{font-size:32px}}h2{{margin-top:36px}}h3{{margin:8px 0}}article,aside{{background:white;padding:22px;border:1px solid #dbe1e8;border-radius:12px;margin:18px 0}}small,footer{{color:#536478}}li{{margin-bottom:14px}}p{{overflow-wrap:anywhere}}</style><h1>AI 新闻与逆向动态</h1><p>北京时间 {local(report['window_start'])} — {local(report['window_end'])}</p><p>{e(report['summary_status'])}</p><p><a href="latest.md">Markdown</a> · <a href="latest.json">JSON</a> · <a href="health.json">运行状态</a></p><aside><h2>渠道覆盖</h2><ul>{statuses}</ul></aside>{''.join(cards)}<aside><ul>{''.join('<li>'+e(n)+'</li>' for n in report['notes'])}</ul><p>生成于 {local(report['generated_at'])} · 精选 {report['selected_count']} / 去重后 {report['unique_count']} 条</p></aside></html>'''
 
@@ -152,8 +163,17 @@ def atomic_write(path: Path, text: str):
 
 
 def write_report(report, directory):
+    from .grok import supplement_path
+
     root = Path(directory)
-    name = parse_time(report["window_end"]).astimezone(CST).strftime("%Y-%m-%d_%H%M")
+    end = parse_time(report["window_end"])
+    extra = supplement_path(root, end)
+    if extra.exists():
+        cards = json.loads(extra.read_text(encoding="utf-8"))
+        shown = {r["url"].split("/status/")[-1].split("?")[0] for item in report["items"]
+                 for r in item["references"] if r["source"] == "X"}
+        report = dict(report, x_grok_posts=[p for p in cards if p["source_id"] not in shown])
+    name = end.astimezone(CST).strftime("%Y-%m-%d_%H%M")
     content = {"md": markdown(report), "json": json.dumps(report, ensure_ascii=False, indent=2), "html": webpage(report)}
     for ext, body in content.items():
         atomic_write(root / f"{name}.{ext}", body)

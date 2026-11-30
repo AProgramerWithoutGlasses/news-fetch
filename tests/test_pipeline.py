@@ -11,6 +11,7 @@ from news_fetch import cli
 from news_fetch.core import Item, UTC, canonical_url, latest_cutoff, now, parse_time, stamp
 from news_fetch.db import Database
 from news_fetch.http import FetchError, HttpClient
+from news_fetch.grok import import_cards
 from news_fetch.report import build_report, deduplicate, webpage, write_report
 from news_fetch.sources import parse_feed
 
@@ -57,6 +58,26 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(parse_feed(body, "V2EX")[0].published_at, "")
         with self.assertRaises(FetchError):
             parse_feed(b"<html><title>captcha</title></html>", "V2EX")
+
+    def test_grok_cards_use_post_time_and_survive_report_regeneration(self):
+        end = parse_time("2026-11-30T00:00:00Z")
+        report = build_report(self.db, end, use_llm=False)
+        write_report(report, self.root)
+        url = "https://x.com/MistralAI/status/2126964391413252367"
+        card = {"url": url, "title_zh": "测试", "excerpt": "Agent <example>"}
+        payload = {"window_end": stamp(end), "posts": [card, card, dict(card, url="https://x.com/trondw/status/2127200581819445600")]}
+        for _ in range(2):
+            self.assertEqual(import_cards(self.root, payload)["outside_window"], 1)
+        write_report(report, self.root)
+        saved = json.loads((self.root / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["coverage"], report["coverage"])
+        self.assertEqual([p["published_at"] for p in saved["x_grok_posts"]], ["2026-11-29T09:00:02+00:00"])
+        self.assertIn("Agent &lt;example&gt;", (self.root / "index.html").read_text(encoding="utf-8"))
+        self.assertIn(url, (self.root / "latest.md").read_text(encoding="utf-8"))
+        with self.assertRaises(ValueError):
+            import_cards(self.root, dict(payload, window_end=stamp(end - timedelta(days=1))))
+        with self.assertRaises(ValueError):
+            import_cards(self.root, dict(payload, posts=[dict(card, url=url.replace("x.com", "example.com"))]))
 
     def test_source_failure_does_not_abort_other_sources(self):
         def failure(*args):

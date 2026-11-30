@@ -11,9 +11,15 @@ Python 3.11+，仅使用标准库。SQLite 存储、Markdown/JSON/HTML 日报、
 | Hacker News | HN Algolia 按时间搜索 / 官方 Firebase API | 搜索索引可能滞后；每个关键词最多 3 页，官方后备最近 60 帖 |
 | V2EX | 公开 latest API / RSS | 仅最近帖子；高峰期可能漏帖，网络或权限可能阻断 |
 | Linux.do | Firecrawl 读取官方 latest.rss，失败后直连官方 latest.rss / latest.json | 仅 RSS 或列表中的最近公开主题，高峰期可能漏帖 |
-| X | X API v2 Recent Search | 需要具备接口权限和可用额度的 Bearer Token。每轮最多 300 条 |
+| X | 服务器使用 X API v2 Recent Search，08:00 日报可通过 Grok 网页的 X 搜索补采 | API 每轮最多 300 条。浏览器补采依赖交付电脑在线、Grok 会话可用，只覆盖检索并核对的原帖 |
 
 Linux.do 从官方订阅读取主题链接、正文摘录和原发时间。Firecrawl 每轮请求一次原始 RSS，校验响应地址和状态，并在入库时标记来源。直连 JSON 后备仅提供标题和原发时间。失败原因可在渠道状态中查看。
+
+### X 日报补采
+
+每日交付任务读取服务器日报。X 采集失败、覆盖受限或窗口内为零条时，任务在已登录的浏览器打开 Grok，使用 X 原生搜索查询日报的精确起止时间，展开引用卡片核对作者和原文，再通过 SSH 把摘录交给服务器。API 与浏览器的结果分别计数。浏览器不可用、缺少引用卡片或写回失败时，在聊天日报说明原因。
+
+服务器命令 `python -m news_fetch import-x-grok` 从标准输入读取 UTF-8 JSON，包含日报的 `window_end` 和 `posts` 数组。每条提供 `url`（完整 X 原帖链接）、`title_zh`（基于原文的中文标题）、`excerpt`（引用卡片原文）。程序从帖子 ID 计算原发时间，按含起点、不含终点过滤，并按 ID 合并。通过校验的卡片按窗口保存在报告目录，同时更新当期 JSON 的 `x_grok_posts`、Markdown 和网页。重生成同一期报告时会重新载入补采内容。
 
 ## 本地使用
 
